@@ -4,6 +4,8 @@ A local-first, dependency-free scanner for common CI/CD and deployment configura
 
 The scanner only reads files under the directory you provide. It does not make network requests, execute repository code, or attempt to connect to external systems. Possible credential values are never copied into findings or reports.
 
+The HTML report is an interactive dashboard with severity summary cards, text search, sortable findings, affected-file and rule counts, and a one-click JSON download. It works offline and has no external assets or runtime dependencies.
+
 ## Requirements
 
 - Python 3.10+

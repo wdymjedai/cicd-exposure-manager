@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from exposure_manager.report import render_html, render_json
-from exposure_manager.scanner import scan_directory
+from exposure_manager.scanner import Finding, scan_directory
 
 
 def test_scans_workflows_manifests_docker_and_secrets(tmp_path: Path) -> None:
@@ -124,3 +124,36 @@ def test_detects_private_key_marker_without_including_key_material(tmp_path: Pat
     findings = scan_directory(tmp_path)
     assert any(finding.rule_id == "SECRET001" for finding in findings)
     assert private_key_text not in render_json(findings)
+
+
+def test_html_report_contains_dashboard_controls_and_safe_embedded_data(tmp_path: Path) -> None:
+    finding = Finding(
+        "TEST001",
+        "high",
+        "</script><script>alert(1)</script>",
+        "Test finding",
+        "config.yml",
+        1,
+        "Fix it",
+    )
+    report = render_html([finding], '<repo onmouseover="alert(1)">')
+
+    assert 'id="finding-search"' in report
+    assert 'data-filter="critical"' in report
+    assert 'id="download-json"' in report
+    assert 'id="visible-count"' in report
+    assert "&lt;repo onmouseover=&quot;alert(1)&quot;&gt;" in report
+    assert "</script><script>alert(1)</script>" not in report
+    assert "\\u003c/script>" in report
+
+
+def test_json_summary_includes_unique_files_rules_and_all_severities(tmp_path: Path) -> None:
+    (tmp_path / "Dockerfile").write_text("FROM node:latest\n", encoding="utf-8")
+    (tmp_path / "Dockerfile.dev").write_text("FROM node:latest\n", encoding="utf-8")
+
+    report = render_json(scan_directory(tmp_path))
+
+    assert '"files": 2' in report
+    assert '"rules": 2' in report
+    assert '"by_severity"' in report
+    assert '"critical": 0' in report
