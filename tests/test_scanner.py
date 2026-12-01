@@ -63,3 +63,64 @@ def test_ignores_build_artifacts_and_reports_clean_configs(tmp_path: Path) -> No
     )
 
     assert scan_directory(tmp_path) == []
+
+
+def test_finds_untrusted_workflow_input_and_movable_action_refs(tmp_path: Path) -> None:
+    workflows = tmp_path / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    (workflows / "review.yml").write_text(
+        """jobs:
+  comment:
+    steps:
+      - uses: example/action@main
+      - uses: example/pinned@0123456789abcdef0123456789abcdef01234567
+      - run: |
+          echo "${{ github.event.pull_request.title }}"
+""",
+        encoding="utf-8",
+    )
+
+    findings = scan_directory(tmp_path)
+    assert [finding.rule_id for finding in findings] == ["GHA005", "GHA003"]
+    assert findings[0].line == 7
+
+
+def test_flags_dockerfile_secrets_in_final_stage_and_kubernetes_hardening(tmp_path: Path) -> None:
+    (tmp_path / "Dockerfile").write_text(
+        """FROM builder:1 AS build
+USER nobody
+FROM app@sha256:0123456789abcdef
+ARG API_TOKEN=secret_example_value_123
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "pod.yaml").write_text(
+        """apiVersion: v1
+kind: Pod
+spec:
+  hostNetwork: true
+  containers:
+    - name: app
+      image: nginx:latest
+      securityContext:
+        readOnlyRootFilesystem: false
+""",
+        encoding="utf-8",
+    )
+
+    findings = scan_directory(tmp_path)
+    rule_ids = {finding.rule_id for finding in findings}
+    assert {"DOCKER002", "DOCKER003", "K8S005", "K8S006", "K8S007"} <= rule_ids
+    assert not any(finding.rule_id == "DOCKER001" for finding in findings)
+
+
+def test_detects_private_key_marker_without_including_key_material(tmp_path: Path) -> None:
+    private_key_text = "-----BEGIN PRIVATE KEY-----"
+    (tmp_path / "config.yaml").write_text(
+        f"apiVersion: v1\nkind: Secret\ndata:\n  key: {private_key_text}\n",
+        encoding="utf-8",
+    )
+
+    findings = scan_directory(tmp_path)
+    assert any(finding.rule_id == "SECRET001" for finding in findings)
+    assert private_key_text not in render_json(findings)

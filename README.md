@@ -36,10 +36,10 @@ The command exits with status `1` when findings at or above `--fail-on` are pres
 
 | Area | Examples |
 | --- | --- |
-| GitHub Actions | Privileged `pull_request_target` workflows checking out pull request code, broad `write-all` permissions, unpinned action tags, and direct secret interpolation in shell commands |
-| Dockerfiles | Untagged or `latest` base images and missing non-root `USER` instructions |
-| Kubernetes YAML | Privileged containers, host path mounts, root execution, and privilege escalation |
-| Environment/config files | Values matching common hard-coded credential patterns |
+| GitHub Actions | Privileged `pull_request_target` workflows checking out pull request code, broad `write-all` permissions, refs not pinned to commit SHAs, and direct interpolation of secrets or untrusted pull request values into shell commands |
+| Dockerfiles | Untagged or `latest` base images, missing non-root `USER` instructions in the final build stage, and credential-like `ARG`/`ENV` values |
+| Kubernetes YAML and Helm templates | Privileged containers, host path mounts, root execution, privilege escalation, shared host namespaces, writable root filesystems, and unpinned container images |
+| Environment/config files | Common credential assignments, AWS access keys, GitHub token patterns, and private-key markers |
 
 These are heuristic checks, not a substitute for a full security review. Confirm findings in context before changing configurations.
 
