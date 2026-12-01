@@ -1,0 +1,28 @@
+name: CI/CD Exposure Manager
+description: Scan a local repository for common CI/CD configuration exposures.
+inputs:
+  target:
+    description: Repository directory to scan.
+    required: false
+    default: .
+  fail-on:
+    description: Fail the step when findings at or above this severity exist.
+    required: false
+    default: high
+outputs:
+  report-path:
+    description: Absolute path to the generated HTML report.
+    value: ${{ steps.scan.outputs.report-path }}
+runs:
+  using: composite
+  steps:
+    - id: scan
+      shell: bash
+      env:
+        PYTHONPATH: ${{ github.action_path }}/src
+        SCAN_TARGET: ${{ inputs.target }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        REPORT_PATH: ${{ runner.temp }}/cicd-exposure-report.html
+      run: |
+        echo "report-path=$REPORT_PATH" >> "$GITHUB_OUTPUT"
+        python -m exposure_manager.cli "$SCAN_TARGET" --output "$REPORT_PATH" --fail-on "$FAIL_ON"

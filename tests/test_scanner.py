@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from exposure_manager.cli import main
 from exposure_manager.report import render_html, render_json
 from exposure_manager.scanner import Finding, scan_directory
 
@@ -157,3 +158,23 @@ def test_json_summary_includes_unique_files_rules_and_all_severities(tmp_path: P
     assert '"rules": 2' in report
     assert '"by_severity"' in report
     assert '"critical": 0' in report
+
+
+def test_cli_writes_report_before_failing_on_threshold(tmp_path: Path, capsys) -> None:
+    (tmp_path / ".env").write_text("API_TOKEN=supersecret_value_123\n", encoding="utf-8")
+    report_path = tmp_path / "report.html"
+
+    exit_code = main([str(tmp_path), "--output", str(report_path), "--fail-on", "high"])
+
+    output = capsys.readouterr().out
+    assert exit_code == 1
+    assert report_path.is_file()
+    assert "Findings: 1" in output
+    assert "supersecret_value_123" not in report_path.read_text(encoding="utf-8")
+
+
+def test_cli_reports_invalid_scan_target(capsys, tmp_path: Path) -> None:
+    exit_code = main([str(tmp_path / "missing")])
+
+    assert exit_code == 2
+    assert "Scan target is not a directory" in capsys.readouterr().err

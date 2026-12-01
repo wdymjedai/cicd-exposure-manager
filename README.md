@@ -34,6 +34,30 @@ exposure-manager . --format json --output exposure-report.json --fail-on high
 
 The command exits with status `1` when findings at or above `--fail-on` are present. The default threshold is `high`; use `--fail-on none` to report without failing.
 
+## Use in GitHub Actions
+
+The repository includes a composite action. Configure Python 3.10 or newer before running it:
+
+```yaml
+steps:
+  - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+  - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+    with:
+      python-version: "3.12"
+  - id: exposure-scan
+    uses: ./
+    with:
+      target: .
+      fail-on: high
+  - if: always()
+    uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+    with:
+      name: exposure-report
+      path: ${{ steps.exposure-scan.outputs.report-path }}
+```
+
+For workflows in another repository, reference this action by a reviewed release tag or full commit SHA rather than a moving branch. Upload the report with an artifact step using `if: always()` so it remains available when the scan fails the job.
+
 ## Checks included
 
 | Area | Examples |
