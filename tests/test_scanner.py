@@ -1,0 +1,65 @@
+from pathlib import Path
+
+from exposure_manager.report import render_html, render_json
+from exposure_manager.scanner import scan_directory
+
+
+def test_scans_workflows_manifests_docker_and_secrets(tmp_path: Path) -> None:
+    workflows = tmp_path / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    (workflows / "build.yml").write_text(
+        """name: build
+on:
+  pull_request_target:
+jobs:
+  build:
+    permissions: write-all
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "${{ secrets.DEPLOY_TOKEN }}"
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "Dockerfile").write_text("FROM node:latest\n", encoding="utf-8")
+    (tmp_path / "deployment.yaml").write_text(
+        """apiVersion: v1
+kind: Pod
+spec:
+  containers:
+    - name: app
+      securityContext:
+        privileged: true
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / ".env").write_text("API_TOKEN=example_token_value\n", encoding="utf-8")
+
+    findings = scan_directory(tmp_path)
+    rule_ids = {finding.rule_id for finding in findings}
+
+    assert {"GHA001", "GHA002", "GHA003", "GHA004", "DOCKER001", "DOCKER002", "K8S001"} <= rule_ids
+    assert "SECRET001" not in rule_ids
+
+
+def test_secret_value_is_redacted_from_reports(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text("API_TOKEN=supersecret_value_123\n", encoding="utf-8")
+
+    findings = scan_directory(tmp_path)
+    assert len(findings) == 1
+    assert findings[0].rule_id == "SECRET001"
+    assert "supersecret_value_123" not in render_json(findings)
+    assert "supersecret_value_123" not in render_html(findings, str(tmp_path))
+
+
+def test_ignores_build_artifacts_and_reports_clean_configs(tmp_path: Path) -> None:
+    ignored = tmp_path / "node_modules"
+    ignored.mkdir()
+    (ignored / ".env").write_text("API_TOKEN=supersecret_value_123\n", encoding="utf-8")
+    workflow = tmp_path / ".github" / "workflows"
+    workflow.mkdir(parents=True)
+    (workflow / "safe.yml").write_text(
+        "permissions:\n  contents: read\njobs:\n  test:\n    steps:\n      - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567\n",
+        encoding="utf-8",
+    )
+
+    assert scan_directory(tmp_path) == []
