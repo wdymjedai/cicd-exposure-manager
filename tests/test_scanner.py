@@ -178,3 +178,47 @@ def test_cli_reports_invalid_scan_target(capsys, tmp_path: Path) -> None:
 
     assert exit_code == 2
     assert "Scan target is not a directory" in capsys.readouterr().err
+
+
+def test_scans_docker_compose_and_terraform_exposures(tmp_path: Path) -> None:
+    (tmp_path / "compose.yaml").write_text(
+        """services:
+  app:
+    privileged: true
+    network_mode: host
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+""",
+        encoding="utf-8",
+    )
+    (tmp_path / "network.tf").write_text(
+        """resource "aws_security_group" "app" {
+  ingress {
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  egress {
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+resource "aws_s3_bucket_acl" "public" {
+  acl = "public-read"
+}
+resource "aws_db_instance" "database" {
+  publicly_accessible = true
+}
+""",
+        encoding="utf-8",
+    )
+
+    findings = scan_directory(tmp_path)
+    rule_ids = {finding.rule_id for finding in findings}
+
+    assert {
+        "COMPOSE001",
+        "COMPOSE002",
+        "COMPOSE003",
+        "TF001",
+        "TF002",
+        "TF003",
+    } <= rule_ids
+    assert len([finding for finding in findings if finding.rule_id == "TF001"]) == 1

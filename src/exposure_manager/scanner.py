@@ -28,6 +28,8 @@ SCANNED_SUFFIXES = {
     ".cfg",
     ".properties",
     ".env",
+    ".tf",
+    ".tfvars",
 }
 PLACEHOLDERS = {
     "changeme",
@@ -321,6 +323,106 @@ def _manifest_findings(lines: list[str], relative: str) -> list[Finding]:
     return findings
 
 
+def _compose_findings(lines: list[str], relative: str) -> list[Finding]:
+    if not any(re.match(r"^services\s*:", line) for line in lines):
+        return []
+    checks = (
+        (
+            "COMPOSE001",
+            "high",
+            r"(?i)\bprivileged\s*:\s*true\b",
+            "Compose service runs in privileged mode",
+            "A privileged service can gain broad access to the host.",
+            "Disable privileged mode and grant only the specific capabilities the service requires.",
+        ),
+        (
+            "COMPOSE002",
+            "high",
+            r"(?i)\bnetwork_mode\s*:\s*host\b",
+            "Compose service shares the host network",
+            "Host networking removes network isolation between the service and host.",
+            "Use a dedicated bridge network and publish only required ports.",
+        ),
+        (
+            "COMPOSE003",
+            "critical",
+            r"/var/run/docker\.sock\s*:",
+            "Compose service mounts the Docker socket",
+            "Access to the Docker socket can allow control of the host's container runtime.",
+            "Remove the socket mount or replace it with a narrowly scoped, isolated build service.",
+        ),
+    )
+    findings: list[Finding] = []
+    for rule_id, severity, pattern, title, description, remediation in checks:
+        for number, line in enumerate(lines, 1):
+            if re.search(pattern, line):
+                findings.append(
+                    Finding(
+                        rule_id,
+                        severity,
+                        title,
+                        description,
+                        relative,
+                        number,
+                        remediation,
+                    )
+                )
+    return findings
+
+
+def _terraform_findings(lines: list[str], relative: str) -> list[Finding]:
+    checks = (
+        (
+            "TF002",
+            "critical",
+            r"""(?i)\bacl\s*=\s*["']public-read(?:-write)?["']""",
+            "S3 bucket ACL grants public access",
+            "The bucket ACL makes objects publicly readable or writable.",
+            "Use a private ACL and enforce S3 Block Public Access unless public access is explicitly required.",
+        ),
+        (
+            "TF003",
+            "high",
+            r"(?i)\bpublicly_accessible\s*=\s*true\b",
+            "Database is publicly accessible",
+            "The database is configured to accept connections from public networks.",
+            "Disable public accessibility and use private networking with restricted security-group rules.",
+        ),
+    )
+    findings: list[Finding] = []
+    depth = 0
+    ingress_depths: set[int] = set()
+    for number, line in enumerate(lines, 1):
+        active_line = line.split("#", 1)[0]
+        ingress_block = re.search(r"\bingress\s*\{", active_line) is not None
+        in_ingress = ingress_block or depth in ingress_depths
+        if in_ingress and re.search(
+            r"""(?i)\b(?:ipv6_)?cidr_blocks?\s*=.*(?:0\.0\.0\.0/0|::/0)""",
+            active_line,
+        ):
+            findings.append(
+                Finding(
+                    "TF001",
+                    "high",
+                    "Ingress rule allows traffic from any address",
+                    "The Terraform ingress CIDR includes the entire IPv4 or IPv6 address space.",
+                    relative,
+                    number,
+                    "Restrict the ingress CIDR to trusted source ranges and only the ports the service requires.",
+                )
+            )
+        for rule_id, severity, pattern, title, description, remediation in checks:
+            if re.search(pattern, active_line):
+                findings.append(
+                    Finding(rule_id, severity, title, description, relative, number, remediation)
+                )
+        depth += active_line.count("{") - active_line.count("}")
+        ingress_depths = {value for value in ingress_depths if value <= depth}
+        if ingress_block and "{" in active_line:
+            ingress_depths.add(depth)
+    return findings
+
+
 def _secret_findings(lines: list[str], relative: str) -> list[Finding]:
     findings: list[Finding] = []
     for number, line in enumerate(lines, 1):
@@ -365,7 +467,8 @@ def scan_directory(root: Path) -> list[Finding]:
             is_dockerfile = filename.lower() == "dockerfile" or filename.lower().startswith("dockerfile.")
             is_workflow = ".github" in path.relative_to(root).parts and "workflows" in path.relative_to(root).parts
             is_env_file = filename == ".env" or filename.startswith(".env.")
-            if not (is_dockerfile or is_workflow or is_env_file or path.suffix.lower() in SCANNED_SUFFIXES):
+            is_terraform = path.suffix.lower() in {".tf", ".tfvars"}
+            if not (is_dockerfile or is_workflow or is_env_file or is_terraform or path.suffix.lower() in SCANNED_SUFFIXES):
                 continue
             try:
                 content = path.read_text(encoding="utf-8")
@@ -380,6 +483,9 @@ def scan_directory(root: Path) -> list[Finding]:
                 findings.extend(_dockerfile_findings(lines, relative))
             if path.suffix.lower() in {".yaml", ".yml"}:
                 findings.extend(_manifest_findings(lines, relative))
+                findings.extend(_compose_findings(lines, relative))
+            if path.suffix.lower() == ".tf":
+                findings.extend(_terraform_findings(lines, relative))
 
     return sorted(
         findings,

@@ -1,6 +1,6 @@
 # CI/CD Exposure Manager
 
-A local-first, dependency-free scanner for common CI/CD and deployment configuration exposures. It checks GitHub Actions workflows, Dockerfiles, Kubernetes YAML manifests, and environment files, then writes a self-contained HTML or JSON report.
+A local-first, dependency-free scanner for common CI/CD and deployment configuration exposures. It checks GitHub Actions workflows, Dockerfiles, Docker Compose, Kubernetes manifests, Terraform, and environment/config files, then writes a self-contained HTML or JSON report.
 
 The scanner only reads files under the directory you provide. It does not make network requests, execute repository code, or attempt to connect to external systems. Possible credential values are never copied into findings or reports.
 
@@ -64,7 +64,9 @@ For workflows in another repository, reference this action by a reviewed release
 | --- | --- |
 | GitHub Actions | Privileged `pull_request_target` workflows checking out pull request code, broad `write-all` permissions, refs not pinned to commit SHAs, and direct interpolation of secrets or untrusted pull request values into shell commands |
 | Dockerfiles | Untagged or `latest` base images, missing non-root `USER` instructions in the final build stage, and credential-like `ARG`/`ENV` values |
+| Docker Compose | Privileged services, host network sharing, and Docker socket mounts |
 | Kubernetes YAML and Helm templates | Privileged containers, host path mounts, root execution, privilege escalation, shared host namespaces, writable root filesystems, and unpinned container images |
+| Terraform | Open ingress CIDRs, public S3 ACLs, and publicly accessible databases |
 | Environment/config files | Common credential assignments, AWS access keys, GitHub token patterns, and private-key markers |
 
 These are heuristic checks, not a substitute for a full security review. Confirm findings in context before changing configurations.
