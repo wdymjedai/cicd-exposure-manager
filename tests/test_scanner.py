@@ -1,7 +1,8 @@
+import json
 from pathlib import Path
 
 from exposure_manager.cli import main
-from exposure_manager.report import render_html, render_json
+from exposure_manager.report import render_html, render_json, render_sarif
 from exposure_manager.scanner import Finding, scan_directory
 
 
@@ -158,6 +159,34 @@ def test_json_summary_includes_unique_files_rules_and_all_severities(tmp_path: P
     assert '"rules": 2' in report
     assert '"by_severity"' in report
     assert '"critical": 0' in report
+
+
+def test_sarif_report_has_locations_rules_and_redacts_secrets(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text("API_TOKEN=supersecret_value_123\n", encoding="utf-8")
+    findings = scan_directory(tmp_path)
+
+    report = json.loads(render_sarif(findings))
+
+    assert report["version"] == "2.1.0"
+    run = report["runs"][0]
+    assert run["tool"]["driver"]["name"] == "CI/CD Exposure Manager"
+    assert run["tool"]["driver"]["rules"][0]["id"] == "SECRET001"
+    assert run["results"][0]["ruleId"] == "SECRET001"
+    assert run["results"][0]["level"] == "error"
+    assert run["results"][0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == ".env"
+    assert run["results"][0]["locations"][0]["physicalLocation"]["region"]["startLine"] == 1
+    assert "supersecret_value_123" not in render_sarif(findings)
+
+
+def test_cli_supports_sarif_output_and_default_extension(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    exit_code = main([str(tmp_path), "--format", "sarif", "--fail-on", "none"])
+
+    assert exit_code == 0
+    output = tmp_path / "exposure-report.sarif"
+    assert output.is_file()
+    assert json.loads(output.read_text(encoding="utf-8"))["version"] == "2.1.0"
 
 
 def test_cli_writes_report_before_failing_on_threshold(tmp_path: Path, capsys) -> None:

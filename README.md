@@ -26,13 +26,15 @@ $env:PYTHONPATH = "src"
 python -m exposure_manager.cli .
 ```
 
-The default report is `exposure-report.html`. Use `--format json` for machine-readable output:
+The default report is `exposure-report.html`. Use `--format json` for the native JSON report or `--format sarif` for SARIF 2.1.0 output:
 
 ```powershell
 exposure-manager . --format json --output exposure-report.json --fail-on high
+exposure-manager . --format sarif --output exposure-report.sarif --fail-on high
 ```
 
 The command exits with status `1` when findings at or above `--fail-on` are present. The default threshold is `high`; use `--fail-on none` to report without failing.
+SARIF output includes rule metadata, severity, relative file paths, and line numbers so it can be consumed by GitHub code-scanning workflows. Credential values are not included.
 
 ## Use in GitHub Actions
 
@@ -49,6 +51,7 @@ steps:
     with:
       target: .
       fail-on: high
+      format: html
   - if: always()
     uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
     with:
@@ -56,7 +59,7 @@ steps:
       path: ${{ steps.exposure-scan.outputs.report-path }}
 ```
 
-For workflows in another repository, reference this action by a reviewed release tag or full commit SHA rather than a moving branch. Upload the report with an artifact step using `if: always()` so it remains available when the scan fails the job.
+For workflows in another repository, reference this action by a reviewed release tag or full commit SHA rather than a moving branch. Choose `format: sarif` to generate SARIF for a code-scanning upload step. Upload reports with an artifact step using `if: always()` so they remain available when the scan fails the job.
 
 ## Checks included
 

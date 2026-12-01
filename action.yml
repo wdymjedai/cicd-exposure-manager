@@ -9,9 +9,13 @@ inputs:
     description: Fail the step when findings at or above this severity exist.
     required: false
     default: high
+  format:
+    description: "Report format: html, json, or sarif."
+    required: false
+    default: html
 outputs:
   report-path:
-    description: Absolute path to the generated HTML report.
+    description: Absolute path to the generated report.
     value: ${{ steps.scan.outputs.report-path }}
 runs:
   using: composite
@@ -22,7 +26,13 @@ runs:
         PYTHONPATH: ${{ github.action_path }}/src
         SCAN_TARGET: ${{ inputs.target }}
         FAIL_ON: ${{ inputs.fail-on }}
-        REPORT_PATH: ${{ runner.temp }}/cicd-exposure-report.html
+        REPORT_FORMAT: ${{ inputs.format }}
+        REPORT_BASE_PATH: ${{ runner.temp }}/cicd-exposure-report
       run: |
+        case "$REPORT_FORMAT" in
+          html|json|sarif) ;;
+          *) echo "Unsupported report format: $REPORT_FORMAT" >&2; exit 2 ;;
+        esac
+        REPORT_PATH="${REPORT_BASE_PATH}.${REPORT_FORMAT}"
         echo "report-path=$REPORT_PATH" >> "$GITHUB_OUTPUT"
-        python -m exposure_manager.cli "$SCAN_TARGET" --output "$REPORT_PATH" --fail-on "$FAIL_ON"
+        python -m exposure_manager.cli "$SCAN_TARGET" --format "$REPORT_FORMAT" --output "$REPORT_PATH" --fail-on "$FAIL_ON"

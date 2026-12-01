@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from .report import render_html, render_json
+from .report import render_html, render_json, render_sarif
 from .scanner import SEVERITIES, scan_directory
 
 
@@ -16,8 +16,18 @@ def _parser() -> argparse.ArgumentParser:
         description="Scan a local repository for common CI/CD configuration exposures.",
     )
     parser.add_argument("target", nargs="?", type=Path, default=Path.cwd(), help="repository directory (default: current directory)")
-    parser.add_argument("-o", "--output", type=Path, help="report path (default: exposure-report.html or .json)")
-    parser.add_argument("--format", choices=("html", "json"), default="html", help="report format")
+    parser.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        help="report path (default: exposure-report.<format>)",
+    )
+    parser.add_argument(
+        "--format",
+        choices=("html", "json", "sarif"),
+        default="html",
+        help="report format",
+    )
     parser.add_argument(
         "--fail-on",
         choices=("none",) + SEVERITIES,
@@ -36,7 +46,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     output = args.output or Path(f"exposure-report.{args.format}")
-    report = render_html(findings, str(args.target.resolve())) if args.format == "html" else render_json(findings)
+    renderers = {
+        "html": lambda: render_html(findings, str(args.target.resolve())),
+        "json": lambda: render_json(findings),
+        "sarif": lambda: render_sarif(findings),
+    }
+    report = renderers[args.format]()
     try:
         output.write_text(report + "\n", encoding="utf-8")
     except OSError as error:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import json
 from collections import Counter
+from urllib.parse import quote
 
 from .scanner import Finding, SEVERITIES
 
@@ -23,6 +24,71 @@ def _report_data(findings: list[Finding]) -> dict[str, object]:
 
 def render_json(findings: list[Finding]) -> str:
     return json.dumps(_report_data(findings), indent=2)
+
+
+def render_sarif(findings: list[Finding]) -> str:
+    level_by_severity = {
+        "critical": "error",
+        "high": "error",
+        "medium": "warning",
+        "low": "note",
+        "info": "note",
+    }
+    rule_ids = sorted({finding.rule_id for finding in findings})
+    rules_by_id = {
+        rule_id: next(finding for finding in findings if finding.rule_id == rule_id)
+        for rule_id in rule_ids
+    }
+    rules = [
+        {
+            "id": rule_id,
+            "shortDescription": {"text": finding.title},
+            "fullDescription": {"text": finding.description},
+            "help": {"text": finding.remediation},
+            "defaultConfiguration": {
+                "level": level_by_severity[finding.severity],
+            },
+        }
+        for rule_id, finding in rules_by_id.items()
+    ]
+    results = [
+        {
+            "ruleId": finding.rule_id,
+            "ruleIndex": rule_ids.index(finding.rule_id),
+            "level": level_by_severity[finding.severity],
+            "message": {"text": f"{finding.title}: {finding.description}"},
+            "locations": [
+                {
+                    "physicalLocation": {
+                        "artifactLocation": {"uri": quote(finding.file, safe="/-._~")},
+                        "region": {"startLine": finding.line},
+                    }
+                }
+            ],
+            "properties": {"severity": finding.severity},
+        }
+        for finding in findings
+    ]
+    return json.dumps(
+        {
+            "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+            "version": "2.1.0",
+            "runs": [
+                {
+                    "tool": {
+                        "driver": {
+                            "name": "CI/CD Exposure Manager",
+                            "informationUri": "https://github.com/wdymjedai/cicd-exposure-manager",
+                            "rules": rules,
+                        }
+                    },
+                    "results": results,
+                    "properties": {"summary": _report_data(findings)["summary"]},
+                }
+            ],
+        },
+        indent=2,
+    )
 
 
 def render_html(findings: list[Finding], target: str) -> str:
